@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, expectTypeOf } from 'vitest';
 import cedict, { 
   type DictionaryEntry, 
+  type SearchConfig,
   type SearchResultsObject, 
   type SearchResultsArray,
   type SearchResults 
@@ -34,6 +35,10 @@ describe('Cedict', () => {
     it('should return null for non-existent words', () => {
       const result = cedict.getBySimplified('这个词不存在的啦');
       expect(result).toBeNull();
+    });
+
+    it('does not fall back to the traditional index for a missing simplified headword', () => {
+      expect(cedict.getBySimplified('中國')).toBeNull();
     });
 
     it('should return results with correct structure', () => {
@@ -153,6 +158,25 @@ describe('Cedict', () => {
   });
 
   describe('Config: asObject', () => {
+    it('infers the lookup shape from the supplied options', () => {
+      expectTypeOf(cedict.getBySimplified('中国')).toEqualTypeOf<SearchResultsObject | null>();
+      expectTypeOf(cedict.getByTraditional('張', undefined, { mergeCases: true }))
+        .toEqualTypeOf<SearchResultsObject | null>();
+      expectTypeOf(cedict.getByTraditional('張', null, { asObject: true }))
+        .toEqualTypeOf<SearchResultsObject | null>();
+      expectTypeOf(cedict.getByTraditional('張', null, { asObject: false }))
+        .toEqualTypeOf<SearchResultsArray | null>();
+      expectTypeOf(cedict.getByWord(true, '中国', null, { asObject: false }))
+        .toEqualTypeOf<SearchResultsArray | null>();
+
+      const options: SearchConfig = { asObject: Boolean(process.env.CEDICT_TEST_AS_OBJECT) };
+      expectTypeOf(cedict.getBySimplified('中国', undefined, options)).toEqualTypeOf<SearchResults>();
+      const optional = options.asObject ? undefined : { asObject: false as const };
+      expectTypeOf(cedict.getBySimplified('中国', undefined, optional)).toEqualTypeOf<SearchResults>();
+      expectTypeOf(cedict.getBySimplified('中国', undefined, { asObject: undefined }))
+        .toEqualTypeOf<SearchResultsArray | null>();
+    });
+
     it('should return results as object by default', () => {
       const result = cedict.getBySimplified('中国');
       expect(result).not.toBeNull();
@@ -330,6 +354,20 @@ describe('Cedict', () => {
         expect(result['Zhong1 guo2'][0].simplified).toBe('你好');
       } finally {
         base[0] = original;
+      }
+    });
+
+    it('keeps typed views for shared headwords independent between scripts', () => {
+      const [traditional] = cedict.data.traditional['你好']['ni3 hao3'];
+      const [simplified] = cedict.data.simplified['你好']['ni3 hao3'];
+      expect(simplified).toEqual(traditional);
+      expect(simplified).not.toBe(traditional);
+      const original = simplified[0];
+      try {
+        simplified[0] = original + 1;
+        expect(traditional[0]).toBe(original);
+      } finally {
+        simplified[0] = original;
       }
     });
   });

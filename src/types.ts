@@ -82,6 +82,14 @@ export type SearchResultsArray = DictionaryEntry[];
  */
 export type SearchResults = SearchResultsObject | SearchResultsArray | null;
 
+/** Infer the result shape when the caller's options determine it. */
+export type SearchResultsFor<Options extends SearchConfig | undefined> =
+  Options extends undefined ? SearchResultsObject | null
+    : Options extends { asObject: true } ? SearchResultsObject | null
+    : Options extends { asObject: false | undefined } ? SearchResultsArray | null
+    : 'asObject' extends keyof Options ? SearchResults
+    : SearchResultsObject | null;
+
 /**
  * Raw dictionary entry tuple from parsed data
  * This is the internal storage format in the dictionary snapshot.
@@ -101,7 +109,7 @@ export type RawEntry = [
  * Index entry structure: [baseEntryIndices, variantEntryIndices]
  * - baseEntryIndices: Array of indices pointing to main entries in the 'all' array
  * - variantEntryIndices: Array of indices pointing to variant entries in the 'all' array
- * Stored as regular arrays in the snapshot.
+ * Also used to build the snapshot before compaction.
  */
 export type IndexEntry = [number[], number[]];
 
@@ -132,12 +140,19 @@ export type CharacterIndex = Record<string, PinyinIndex>;
  */
 export type RuntimeCharacterIndex = Record<string, RuntimePinyinIndex>;
 
+/** A bucket with one base entry and no variants can store just its entry ID. */
+export type SnapshotPinyinIndex = Record<string, IndexEntry | number>;
+export type SnapshotCharacterIndex = Record<string, SnapshotPinyinIndex>;
+
+/** A null value reuses the traditional readings for the same headword. */
+export type SnapshotSimplifiedIndex = Record<string, SnapshotPinyinIndex | null>;
+
 /** A complete dictionary generation, published as a single file. */
 export interface DictionarySnapshot {
   updated_at: string;
   all: RawEntry[];
-  traditional: CharacterIndex;
-  simplified: CharacterIndex;
+  traditional: SnapshotCharacterIndex;
+  simplified: SnapshotSimplifiedIndex;
   variantLookup: Classifier[];
   classifierLookup: Classifier[];
 }

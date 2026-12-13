@@ -32,6 +32,8 @@ npx cc-cedict-update
 
 With pnpm, use `pnpm exec cc-cedict-update`. New processes load the updated snapshot after a successful update. A failed manual update keeps the existing snapshot and returns a nonzero exit code.
 
+Run `npx cc-cedict-update --status` or `pnpm exec cc-cedict-update --status` to print the installed snapshot's timestamp and entry count as JSON without downloading anything.
+
 ## Usage
 
 ### Basic Usage
@@ -76,6 +78,8 @@ The keys supported by the config overrides object are:
 - `mergeCases`: Merge pinyin cases in results by converting them to lowercase (default: `false`). An example of this is 張 (zhang1/Zhang1) - CC-CEDICT separates the capitalized pinyin into a separate entry, this option decides whether they should be merged or be separate. If they are merged, definitions from the lowercase definition go first.
 - `asObject`: Return results as an object (pinyin -> definitions) instead of an array (default: `true`).
 - `allowVariants`: Include word variants in the results (default: `true`).
+
+TypeScript infers grouped results for default calls and an array when you pass `asObject: false`. Either result can be `null`.
 
 ### Example Outputs
 
@@ -371,6 +375,8 @@ pnpm build
 ```
 
 Run `pnpm dictionary:update` to build the updater and update the dictionary snapshot in your checkout.
+
+Run `pnpm test:package` to test the installed tarball with local update fixtures. This check also runs before publishing.
 
 Contributions are welcome! Feel free to open an issue or submit a pull request on [GitHub](https://github.com/edvardsr/cc-cedict).
 

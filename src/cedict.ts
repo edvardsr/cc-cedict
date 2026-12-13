@@ -3,6 +3,7 @@ import type {
   SearchConfig,
   DictionaryEntry,
   SearchResults,
+  SearchResultsFor,
   SearchResultsObject,
   SearchResultsArray,
   DictionaryData,
@@ -10,11 +11,11 @@ import type {
   RawEntry,
   VariantReference,
   Classifier,
-  CharacterIndex,
-  PinyinIndex,
   RuntimePinyinIndex,
   RuntimeCharacterIndex,
   ProcessedResults,
+  SnapshotPinyinIndex,
+  SnapshotSimplifiedIndex,
 } from './types.js';
 
 const snapshot = data as DictionarySnapshot;
@@ -26,13 +27,16 @@ export default class Cedict {
   #traditional?: RuntimeCharacterIndex;
   #simplified?: RuntimeCharacterIndex;
 
-  private convertToTypedArrays(index: CharacterIndex): RuntimeCharacterIndex {
-    return Object.fromEntries(Object.entries(index).map(([word, pinyinIndex]) => {
+  private convertToTypedArrays(index: SnapshotSimplifiedIndex): RuntimeCharacterIndex {
+    return Object.fromEntries(Object.entries(index).map(([word, stored]) => {
+      const pinyinIndex = stored ?? snapshot.traditional[word];
       const readings: RuntimePinyinIndex = Object.fromEntries(
-        Object.entries(pinyinIndex).map(([pinyin, [baseIndices, variantIndices]]) => [pinyin, [
-          new Uint32Array(baseIndices),
-          new Uint32Array(variantIndices),
-        ]])
+        Object.entries(pinyinIndex).map(([pinyin, bucket]) => [
+          pinyin,
+          typeof bucket === 'number'
+            ? [Uint32Array.of(bucket), new Uint32Array(0)]
+            : [new Uint32Array(bucket[0]), new Uint32Array(bucket[1])],
+        ])
       );
       return [word, readings];
     }));
@@ -108,12 +112,9 @@ export default class Cedict {
     };
   }
 
-  /**
-   * Filter and sort results based on the provided criteria.
-   * Optimized: Removed redundant array spreading, uses Uint32Array for better performance
-   */
+  /** Group matching entry IDs and record which IDs are variants. */
   processResults(
-    wordSource: PinyinIndex | RuntimePinyinIndex,
+    wordSource: SnapshotPinyinIndex | RuntimePinyinIndex,
     keysToCheck: string[],
     allowVariants: boolean,
     mergeCases: boolean
@@ -122,23 +123,18 @@ export default class Cedict {
     const variantMap: Record<number, boolean> = {};
 
     for (const key of keysToCheck) {
-      const [baseItems, variantItems] = wordSource[key];
-      
-      // Optimized: Only create combined array when variants exist and are allowed
-      const items = allowVariants && variantItems.length > 0
-        ? [...baseItems, ...variantItems]
-        : baseItems;
-
-      // Optimized: Mark variants directly in map (Set would be better but keeping object for compatibility)
-      if (variantItems.length > 0) {
-        for (let i = 0; i < variantItems.length; i++) {
-          variantMap[variantItems[i]] = true;
-        }
+      const convertedKey = mergeCases ? key.toLowerCase() : key;
+      const group = resultsMap[convertedKey] ??= [];
+      const bucket = wordSource[key];
+      if (typeof bucket === 'number') {
+        group.push(bucket);
+        continue;
       }
 
-      const convertedKey = mergeCases ? key.toLowerCase() : key;
-      resultsMap[convertedKey] ??= [];
-      resultsMap[convertedKey].push(...items);
+      const [baseItems, variantItems] = bucket;
+      group.push(...baseItems);
+      if (allowVariants && variantItems.length > 0) group.push(...variantItems);
+      for (const id of variantItems) variantMap[id] = true;
     }
 
     return { resultsMap, variantMap };
@@ -219,6 +215,13 @@ export default class Cedict {
    * Retrieve words by type (simplified or traditional).
    * Optimized: Better case-insensitive search, faster sorting
    */
+  getByWord(isSimplified: boolean, word: string, pinyin?: string | null): SearchResultsObject | null;
+  getByWord<Options extends SearchConfig | undefined>(
+    isSimplified: boolean,
+    word: string,
+    pinyin: string | null | undefined,
+    configOverrides: Options
+  ): SearchResultsFor<Options>;
   getByWord(
     isSimplified: boolean,
     word: string,
@@ -231,7 +234,8 @@ export default class Cedict {
       ? this.#simplified ?? snapshot.simplified
       : this.#traditional ?? snapshot.traditional;
     if (!Object.prototype.hasOwnProperty.call(dataSource, word)) return null;
-    const wordSource = dataSource[word];
+    const stored = dataSource[word];
+    const wordSource = stored === null ? snapshot.traditional[word] : stored;
 
     // Optimized: Normalize pinyin once before filtering
     let keysToCheck: string[];
@@ -264,6 +268,12 @@ export default class Cedict {
   /**
    * Shortcut to retrieve words by their simplified form.
    */
+  getBySimplified(word: string, pinyin?: string | null): SearchResultsObject | null;
+  getBySimplified<Options extends SearchConfig | undefined>(
+    word: string,
+    pinyin: string | null | undefined,
+    configOverrides: Options
+  ): SearchResultsFor<Options>;
   getBySimplified(word: string, pinyin: string | null = null, configOverrides: SearchConfig = {}): SearchResults {
     return this.getByWord(true, word, pinyin, configOverrides);
   }
@@ -271,6 +281,12 @@ export default class Cedict {
   /**
    * Shortcut to retrieve words by their traditional form.
    */
+  getByTraditional(word: string, pinyin?: string | null): SearchResultsObject | null;
+  getByTraditional<Options extends SearchConfig | undefined>(
+    word: string,
+    pinyin: string | null | undefined,
+    configOverrides: Options
+  ): SearchResultsFor<Options>;
   getByTraditional(word: string, pinyin: string | null = null, configOverrides: SearchConfig = {}): SearchResults {
     return this.getByWord(false, word, pinyin, configOverrides);
   }

@@ -12,7 +12,9 @@ import type {
   DictionarySnapshot,
   ParsedLine,
   ParsedMeanings,
+  PinyinIndex,
   RawEntry,
+  SnapshotPinyinIndex,
   VariantTuple,
 } from './types.js';
 
@@ -88,6 +90,31 @@ const addToLookup = (
   return id;
 };
 
+const compactReadings = (readings: PinyinIndex): SnapshotPinyinIndex =>
+  Object.fromEntries(Object.entries(readings).map(([pinyin, bucket]) => {
+    const [base, variants] = bucket;
+    return [pinyin, base.length === 1 && variants.length === 0 ? base[0] : bucket];
+  }));
+
+export const compactIndexes = (
+  traditional: CharacterIndex,
+  simplified: CharacterIndex
+): Pick<DictionarySnapshot, 'traditional' | 'simplified'> => {
+  const compactTraditional = Object.fromEntries(
+    Object.entries(traditional).map(([headword, readings]) => [headword, compactReadings(readings)])
+  );
+  const compactSimplified = Object.fromEntries(
+    Object.entries(simplified).map(([headword, readings]) => {
+      const compact = compactReadings(readings);
+      // Comparing the encoding also checks reading and entry order.
+      const shared = Object.prototype.hasOwnProperty.call(compactTraditional, headword)
+        && JSON.stringify(compactTraditional[headword]) === JSON.stringify(compact);
+      return [headword, shared ? null : compact];
+    })
+  );
+  return { traditional: compactTraditional, simplified: compactSimplified };
+};
+
 const readDictionary = async (archivePath: string): Promise<DictionarySnapshot> => {
   const archive = await unzipper.Open.file(archivePath);
   const file = archive.files.find((entry) => entry.path === 'cedict_ts.u8');
@@ -136,7 +163,13 @@ const readDictionary = async (archivePath: string): Promise<DictionarySnapshot> 
     }
   }
 
-  return { updated_at: new Date().toISOString(), all, variantLookup, classifierLookup, traditional, simplified };
+  return {
+    updated_at: new Date().toISOString(),
+    all,
+    variantLookup,
+    classifierLookup,
+    ...compactIndexes(traditional, simplified),
+  };
 };
 
 export const refreshDictionary = async (archivePath: string, destination: string): Promise<void> => {

@@ -373,8 +373,14 @@ describe('Build Script - Data Validation', () => {
     for (const [index, wordField] of [[snapshot.traditional, 0], [snapshot.simplified, 1]] as const) {
       const baseIds = new Set<number>();
       const brokenBuckets: Array<[string, string]> = [];
-      for (const [word, readings] of Object.entries(index)) {
-        for (const [pinyin, [bases, variants]] of Object.entries(readings)) {
+      for (const [word, stored] of Object.entries(index)) {
+        const readings = stored ?? snapshot.traditional[word];
+        if (!readings) {
+          brokenBuckets.push([word, 'missing shared index']);
+          continue;
+        }
+        for (const [pinyin, bucket] of Object.entries(readings)) {
+          const [bases, variants] = typeof bucket === 'number' ? [[bucket], []] : bucket;
           if (bases.some(id => snapshot.all[id]?.[wordField] !== word || snapshot.all[id]?.[2] !== pinyin)
             || variants.some(id => !snapshot.all[id])) {
             brokenBuckets.push([word, pinyin]);
@@ -420,7 +426,7 @@ describe('Build Script - Snapshot Refresh', () => {
   });
 
   it('publishes the new data and timestamp together', async () => {
-    mockArchive(valid + '\n中華 中华 [Zhong1 hua2] /variant of 中國|中国[Zhong1 guo2]/');
+    mockArchive(valid + '\n中華 中华 [Zhong1 hua2] /variant of 中國|中国[Zhong1 guo2]/\n人民 人民 [ren2 min2] /the people/');
     await refreshDictionary('fixture.zip', destination);
 
     const { default: snapshot } = createRequire(import.meta.url)(destination) as {
@@ -428,7 +434,10 @@ describe('Build Script - Snapshot Refresh', () => {
     };
     expect(snapshot.all[0]).toEqual(['中國', '中国', 'Zhong1 guo2', 'China', [], []]);
     expect(snapshot.traditional['中國']['Zhong1 guo2']).toEqual([[0], [1]]);
-    expect(snapshot.simplified['中国']['Zhong1 guo2']).toEqual([[0], [1]]);
+    expect(snapshot.simplified['中国']?.['Zhong1 guo2']).toEqual([[0], [1]]);
+    expect(snapshot.simplified['中华']?.['Zhong1 hua2']).toBe(1);
+    expect(snapshot.traditional['人民']['ren2 min2']).toBe(2);
+    expect(snapshot.simplified['人民']).toBeNull();
     expect(new Date(snapshot.updated_at).toISOString()).toBe(snapshot.updated_at);
     expect(fs.readdirSync(directory)).toEqual(['dictionary.mjs']);
   });
