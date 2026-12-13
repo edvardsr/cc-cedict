@@ -1,4 +1,4 @@
-import Cedict from '@/cedict.js';
+import Cedict from './cedict.js';
 
 // Create a single instance of Cedict
 const cedictInstance = new Cedict();
@@ -18,5 +18,5 @@ export type {
   SearchResults,
   SearchResultsObject,
   SearchResultsArray,
-} from '@/types.js';
+} from './types.js';
 

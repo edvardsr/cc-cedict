@@ -20,7 +20,7 @@ import type {
   RuntimeCharacterIndex,
   ProcessedResults,
   RuntimeIndexEntry,
-} from '@/types.js';
+} from './types.js';
 
 export default class Cedict {
   private static instance: Cedict;

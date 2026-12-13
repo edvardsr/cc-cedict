@@ -8,7 +8,7 @@
   "license": "MIT",
   "packageManager": "pnpm@12.29.0",
   "dependencies": {
-    "unzipper": "^0.12.3"
+    "unzipper": "^0.12.5"
   },
   "type": "module",
   "exports": {
@@ -26,7 +26,7 @@
     "url": "https://github.com/edvardsr/cc-cedict"
   },
   "scripts": {
-    "build": "tsc && tsc-alias",
+    "build": "tsc",
     "build:watch": "tsc --watch",
     "prebuild": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "prepublishOnly": "pnpm run build",
@@ -72,12 +72,11 @@
     "lexicon"
   ],
   "devDependencies": {
-    "@types/node": "^24.10.1",
+    "@types/node": "^26.6.12",
     "@types/unzipper": "^0.10.11",
-    "@vitest/coverage-v8": "^4.0.9",
-    "@vitest/ui": "^4.0.9",
-    "tsc-alias": "^1.8.16",
-    "typescript": "^5.9.3",
-    "vitest": "^4.0.9"
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vitest/ui": "^5.1.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

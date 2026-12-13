@@ -1,9 +1,9 @@
 import https from 'https';
 import fs from 'fs';
 import unzipper from 'unzipper';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import path from 'path';
-import type { ParsedMeanings, VariantTuple, ParsedLine, CharacterIndex, IndexEntry, OptimizedEntry } from '@/types.js';
+import type { ParsedMeanings, VariantTuple, ParsedLine, CharacterIndex, IndexEntry, OptimizedEntry } from './types.js';
 
 const cedictUrl = 'https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.zip';
 const dataPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data');
@@ -342,7 +342,7 @@ const main = async (): Promise<void> => {
 };
 
 // Only run main() when this file is executed directly (not when imported)
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main();
 }
 

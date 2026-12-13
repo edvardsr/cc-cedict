@@ -31,5 +31,4 @@ data/cedict.zip
 .eslintrc*
 .prettierrc*
 tsconfig.json
-tsc-alias.json
 
