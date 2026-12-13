@@ -1,11 +1,4 @@
-/// <reference path="./data.d.ts" />
-
-// @ts-expect-error - Generated data files, types defined in data.d.ts
-import allData from '../data/all.js';
-// @ts-expect-error - Generated data files, types defined in data.d.ts
-import traditionalData from '../data/traditional.js';
-// @ts-expect-error - Generated data files, types defined in data.d.ts
-import simplifiedData from '../data/simplified.js';
+import data from '../data/dictionary.js';
 import type {
   SearchConfig,
   DictionaryEntry,
@@ -13,37 +6,36 @@ import type {
   SearchResultsObject,
   SearchResultsArray,
   DictionaryData,
+  DictionarySnapshot,
   RawEntry,
   VariantReference,
   Classifier,
+  CharacterIndex,
+  PinyinIndex,
   RuntimePinyinIndex,
   RuntimeCharacterIndex,
   ProcessedResults,
-  RuntimeIndexEntry,
 } from './types.js';
+
+const snapshot = data as DictionarySnapshot;
 
 export default class Cedict {
   private static instance: Cedict;
   public readonly data!: DictionaryData;
   public readonly defaultConfig!: Required<SearchConfig>;
+  #traditional?: RuntimeCharacterIndex;
+  #simplified?: RuntimeCharacterIndex;
 
-  /**
-   * Convert index arrays to Uint32Array for better memory efficiency
-   * Optimized: Typed arrays use less memory and provide faster access
-   */
-  private convertToTypedArrays(index: any): RuntimeCharacterIndex {
-    const converted: RuntimeCharacterIndex = {};
-    for (const [char, pinyinIndex] of Object.entries(index)) {
-      converted[char] = {};
-      for (const [pinyin, indexEntry] of Object.entries(pinyinIndex as Record<string, [number[], number[]]>)) {
-        const [baseIndices, variantIndices] = indexEntry;
-        converted[char][pinyin] = [
+  private convertToTypedArrays(index: CharacterIndex): RuntimeCharacterIndex {
+    return Object.fromEntries(Object.entries(index).map(([word, pinyinIndex]) => {
+      const readings: RuntimePinyinIndex = Object.fromEntries(
+        Object.entries(pinyinIndex).map(([pinyin, [baseIndices, variantIndices]]) => [pinyin, [
           new Uint32Array(baseIndices),
-          new Uint32Array(variantIndices)
-        ];
-      }
-    }
-    return converted;
+          new Uint32Array(variantIndices),
+        ]])
+      );
+      return [word, readings];
+    }));
   }
 
   constructor() {
@@ -51,21 +43,27 @@ export default class Cedict {
       return Cedict.instance;
     }
 
-    // Initialize properties
-    // Optimized: allData now contains the complete data structure with lookup tables
-    const traditional = allData.traditional || traditionalData;
-    const simplified = allData.simplified || simplifiedData;
-
-    (this as { data: DictionaryData }).data = {
-      all: allData.all || allData, // Backwards compatibility
-      // Optimized: Convert to Uint32Array for better memory efficiency
-      traditional: this.convertToTypedArrays(traditional),
-      simplified: this.convertToTypedArrays(simplified),
-      variantLookup: allData.variantLookup || [],
-      classifierLookup: allData.classifierLookup || [],
+    // Keep typed indexes available to callers that access data directly.
+    const dictionary = this;
+    this.data = {
+      all: snapshot.all,
+      get traditional() {
+        return dictionary.#traditional ??= dictionary.convertToTypedArrays(snapshot.traditional);
+      },
+      set traditional(index) {
+        dictionary.#traditional = index;
+      },
+      get simplified() {
+        return dictionary.#simplified ??= dictionary.convertToTypedArrays(snapshot.simplified);
+      },
+      set simplified(index) {
+        dictionary.#simplified = index;
+      },
+      variantLookup: snapshot.variantLookup,
+      classifierLookup: snapshot.classifierLookup,
     };
 
-    (this as { defaultConfig: Required<SearchConfig> }).defaultConfig = {
+    this.defaultConfig = {
       caseSensitiveSearch: true,
       mergeCases: false,
       asObject: true,
@@ -81,7 +79,7 @@ export default class Cedict {
    */
   expandValue(val: RawEntry, isVariant: boolean): DictionaryEntry {
     // Optimized: meanings can be string (single) or array (multiple)
-    const english = typeof val[3] === 'string' ? [val[3]] : val[3];
+    const english = typeof val[3] === 'string' ? [val[3]] : [...val[3]];
     
     // Optimized: Convert variant indices to full references using lookup table
     const variantOf: VariantReference[] = val[4]?.map((idx: number) => {
@@ -115,7 +113,7 @@ export default class Cedict {
    * Optimized: Removed redundant array spreading, uses Uint32Array for better performance
    */
   processResults(
-    wordSource: RuntimePinyinIndex,
+    wordSource: PinyinIndex | RuntimePinyinIndex,
     keysToCheck: string[],
     allowVariants: boolean,
     mergeCases: boolean
@@ -124,8 +122,7 @@ export default class Cedict {
     const variantMap: Record<number, boolean> = {};
 
     for (const key of keysToCheck) {
-      const indexEntry: RuntimeIndexEntry = wordSource[key];
-      const [baseItems, variantItems] = indexEntry;
+      const [baseItems, variantItems] = wordSource[key];
       
       // Optimized: Only create combined array when variants exist and are allowed
       const items = allowVariants && variantItems.length > 0
@@ -159,10 +156,12 @@ export default class Cedict {
     mergeCases: boolean
   ): SearchResultsObject | SearchResultsArray {
     const results: SearchResultsObject | SearchResultsArray = asObject ? {} : [];
+    const groups = Object.entries(resultsMap);
+    if (groups.length > 1) groups.sort(([a], [b]) => a.localeCompare(b));
 
-    for (const [pinyinKey, indices] of Object.entries(resultsMap)) {
-      // Optimized: Single-pass processing with deduplication map
+    for (const [pinyinKey, indices] of groups) {
       const itemMap: Record<string, DictionaryEntry> = {};
+      let uppercaseDefinitions: Map<string, string[]> | undefined;
       
       for (let i = 0; i < indices.length; i++) {
         const idx = indices[i];
@@ -171,29 +170,39 @@ export default class Cedict {
         // Optimized: Skip variants early without expanding
         if (!allowVariants && isVariant) continue;
         
-        // Optimized: Lazy expansion - only expand needed entries
         const item = this.expandValue(this.data.all[idx], isVariant);
-        
-        // Optimized: Normalize pinyin when merging cases
-        if (mergeCases) {
-          item.pinyin = item.pinyin.toLowerCase();
-        }
-        
-        const dedupKey = `${item.traditional}_${item.pinyin}`;
-        
-        if (itemMap[dedupKey]) {
-          // Merge english definitions
-          itemMap[dedupKey].english = [...itemMap[dedupKey].english, ...item.english];
+        const originalPinyin = item.pinyin;
+        if (mergeCases) item.pinyin = originalPinyin.toLowerCase();
+        const dedupKey = JSON.stringify([item.traditional, item.simplified, item.pinyin]);
+        const existing = itemMap[dedupKey];
+
+        if (mergeCases && originalPinyin !== item.pinyin) {
+          // Defer these definitions while retaining the first entry's metadata.
+          const deferred = uppercaseDefinitions ??= new Map();
+          const definitions = deferred.get(dedupKey);
+          if (definitions) definitions.push(...item.english);
+          else deferred.set(dedupKey, item.english);
+          if (!existing) {
+            item.english = [];
+            itemMap[dedupKey] = item;
+          }
+        } else if (existing) {
+          existing.english.push(...item.english);
         } else {
           itemMap[dedupKey] = item;
         }
       }
 
-      // Optimized: Convert to array and sort only once with faster comparison
+      if (uppercaseDefinitions) {
+        for (const [key, definitions] of uppercaseDefinitions) {
+          itemMap[key].english.push(...definitions);
+        }
+      }
+
       const itemsArray = Object.values(itemMap);
+      if (itemsArray.length === 0) continue;
       if (itemsArray.length > 1) {
-        // Optimized: Simple string comparison instead of localeCompare
-        itemsArray.sort((a, b) => a.pinyin < b.pinyin ? -1 : a.pinyin > b.pinyin ? 1 : 0);
+        itemsArray.sort((a, b) => a.pinyin.localeCompare(b.pinyin));
       }
 
       if (asObject) {
@@ -218,16 +227,18 @@ export default class Cedict {
   ): SearchResults {
     const config = { ...this.defaultConfig, ...configOverrides };
     const { allowVariants, asObject, caseSensitiveSearch, mergeCases } = config;
-    const dataSource = this.data[isSimplified ? 'simplified' : 'traditional'];
+    const dataSource = isSimplified
+      ? this.#simplified ?? snapshot.simplified
+      : this.#traditional ?? snapshot.traditional;
+    if (!Object.prototype.hasOwnProperty.call(dataSource, word)) return null;
     const wordSource = dataSource[word];
-    if (!wordSource) return null;
 
     // Optimized: Normalize pinyin once before filtering
     let keysToCheck: string[];
     if (pinyin) {
       if (caseSensitiveSearch) {
         // Fast path: direct check
-        keysToCheck = wordSource[pinyin] ? [pinyin] : [];
+        keysToCheck = Object.prototype.hasOwnProperty.call(wordSource, pinyin) ? [pinyin] : [];
       } else {
         // Optimized: Normalize search term once
         const normalizedPinyin = pinyin.toLowerCase();
@@ -237,7 +248,7 @@ export default class Cedict {
       keysToCheck = Object.keys(wordSource);
     }
     
-    // Optimized: Simple string comparison instead of localeCompare
+    // Keep case merging's existing source order when selecting entry metadata.
     if (keysToCheck.length > 1) {
       keysToCheck.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
     }

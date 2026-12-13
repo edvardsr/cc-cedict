@@ -24,7 +24,7 @@
     "alwaysStrict": true,
     "types": ["node"]
   },
-  "include": ["src/**/*", "data.d.ts"],
+  "include": ["src/**/*"],
   "exclude": ["node_modules", "dist", "coverage", "tests", "data"]
 }
 

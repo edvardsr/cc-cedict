@@ -84,7 +84,7 @@ export type SearchResults = SearchResultsObject | SearchResultsArray | null;
 
 /**
  * Raw dictionary entry tuple from parsed data
- * This is the internal storage format in the all.js data file
+ * This is the internal storage format in the dictionary snapshot.
  * Optimized: variant_of and classifiers now store indices instead of full data
  * meanings can be string (single) or string[] (multiple) for memory efficiency
  */
@@ -101,7 +101,7 @@ export type RawEntry = [
  * Index entry structure: [baseEntryIndices, variantEntryIndices]
  * - baseEntryIndices: Array of indices pointing to main entries in the 'all' array
  * - variantEntryIndices: Array of indices pointing to variant entries in the 'all' array
- * Note: Stored as regular arrays in data files, converted to Uint32Array at runtime for memory efficiency
+ * Stored as regular arrays in the snapshot.
  */
 export type IndexEntry = [number[], number[]];
 
@@ -131,6 +131,16 @@ export type CharacterIndex = Record<string, PinyinIndex>;
  * Runtime character index with typed arrays
  */
 export type RuntimeCharacterIndex = Record<string, RuntimePinyinIndex>;
+
+/** A complete dictionary generation, published as a single file. */
+export interface DictionarySnapshot {
+  updated_at: string;
+  all: RawEntry[];
+  traditional: CharacterIndex;
+  simplified: CharacterIndex;
+  variantLookup: Classifier[];
+  classifierLookup: Classifier[];
+}
 
 /**
  * Internal data structure for dictionary storage (runtime with typed arrays)
@@ -168,7 +178,7 @@ export interface ParsedMeanings {
 }
 
 /**
- * Variant tuple: [simplified/traditional, traditional, pinyin]
+ * Variant tuple: [traditional, simplified, pinyin]
  * Used during parsing before conversion to VariantReference
  */
 export type VariantTuple = [string, string, string | null];

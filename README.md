@@ -18,7 +18,7 @@ Install via NPM:
 npm install cc-cedict
 ```
 
-On installation a postinstall script is run that attempts to download the latest CC-CEDICT dictionary and rebuild the dictionary data based on it. If it fails, the package falls back to CC-CEDICT data processed at build time.
+When install scripts are enabled, `postinstall` attempts to download the latest CC-CEDICT data and replace the bundled dictionary snapshot. A failed refresh leaves the existing snapshot available for lookups.
 
 The rationale behind the postinstall script is so that package users could always have fresh CC-CEDICT data without depending on a new version of this package being released. This can be especially important if the package isn't updated for a long time, while CC-CEDICT on the other hand is [constantly updated](https://cc-cedict.org/editor/editor.php?handler=ListChanges).
 
@@ -35,7 +35,7 @@ cedict.getBySimplified('中国');
 // Retrieve a word by its traditional form
 cedict.getByTraditional('中國');
 
-// Retrieve a word by its pinyin
+// Filter a Chinese headword by numbered pinyin
 // Pinyin is space separated and with tones 1 - 5, where 5 is the neutral tone. Only exact matches are supported.
 cedict.getByTraditional('前邊', "qian2 bian5");
 

@@ -103,6 +103,11 @@ describe('Cedict', () => {
       const result = cedict.getBySimplified('中国', 'nonexistent1');
       expect(result).toBeNull();
     });
+
+    it('treats inherited object keys as misses', () => {
+      expect(cedict.getByTraditional('中國', 'constructor')).toBeNull();
+      expect(cedict.getByTraditional('constructor', 'constructor')).toBeNull();
+    });
   });
 
   describe('Config: mergeCases', () => {
@@ -111,11 +116,17 @@ describe('Cedict', () => {
       expect(result).not.toBeNull();
       expect(result).toHaveProperty('zhang1');
       expect(result).toHaveProperty('Zhang1');
+      expect(Object.keys(result!)).toEqual(['zhang1', 'Zhang1']);
       
       // Should have different definitions
       const lowerCase = result!['zhang1'];
       const upperCase = result!['Zhang1'];
       expect(lowerCase).not.toEqual(upperCase);
+    });
+
+    it('puts the lowercase reading before the capitalized form in flat results', () => {
+      const entries = cedict.getByTraditional('張', null, { asObject: false }) as SearchResultsArray;
+      expect(entries.map(entry => entry.pinyin)).toEqual(['zhang1', 'Zhang1']);
     });
 
     it('should merge cases when mergeCases=true (張)', () => {
@@ -129,6 +140,15 @@ describe('Cedict', () => {
       const allEnglish = entries.flatMap((e: any) => e.english);
       expect(allEnglish.some((e: string) => e.includes('surname'))).toBe(true);
       expect(allEnglish.some((e: string) => e.includes('open up') || e.includes('spread'))).toBe(true);
+      expect(allEnglish[0]).toBe('to open up');
+    });
+
+    it('reorders merged meanings without replacing entry metadata', () => {
+      const result = cedict.getBySimplified('幺', null, { mergeCases: true }) as SearchResultsObject;
+      const entry = result.yao1[0];
+      expect(entry.english[0]).toBe('youngest');
+      expect(entry.english).toContain('surname Yao');
+      expect(entry.variant_of).toEqual([]);
     });
   });
 
@@ -192,9 +212,27 @@ describe('Cedict', () => {
       expect(entries[0].is_variant).toBe(false);
       expect(entries[0].classifiers.length).toBeGreaterThan(0);
     });
+
+    it('returns null when the only matching entries are excluded variants', () => {
+      expect(cedict.getByTraditional('八哥', 'ba1 ge1', { allowVariants: false })).toBeNull();
+      expect(cedict.getByTraditional('八哥', 'ba1 ge1', { allowVariants: false, asObject: false })).toBeNull();
+    });
   });
 
   describe('Edge Cases', () => {
+    it('keeps distinct simplified forms with the same traditional spelling and reading', () => {
+      const result = cedict.getByTraditional('唫', 'yin2', { allowVariants: false }) as SearchResultsObject;
+      expect(result.yin2.map(entry => entry.simplified)).toEqual(['吟', '唫']);
+    });
+
+    it('keeps later lookup results independent of changes to returned definitions', () => {
+      const first = cedict.getByTraditional('張', 'zhang1') as SearchResultsObject;
+      const original = first.zhang1[0].english[0];
+      first.zhang1[0].english[0] = 'edited definition';
+      const second = cedict.getByTraditional('張', 'zhang1') as SearchResultsObject;
+      expect(second.zhang1[0].english[0]).toBe(original);
+    });
+
     it('should handle single character words (人)', () => {
       const result = cedict.getBySimplified('人');
       expect(result).not.toBeNull();
@@ -279,6 +317,20 @@ describe('Cedict', () => {
       expect(Array.isArray(cedict.data.all)).toBe(true);
       // @ts-ignore
       expect(cedict.data.all.length).toBeGreaterThan(0);
+    });
+
+    it('keeps the existing typed index view and honors edits to it', () => {
+      const [base, variants] = cedict.data.simplified['中国']['Zhong1 guo2'];
+      expect(base).toBeInstanceOf(Uint32Array);
+      expect(variants).toBeInstanceOf(Uint32Array);
+      const original = base[0];
+      try {
+        base[0] = cedict.data.simplified['你好']['ni3 hao3'][0][0];
+        const result = cedict.getBySimplified('中国', 'Zhong1 guo2') as SearchResultsObject;
+        expect(result['Zhong1 guo2'][0].simplified).toBe('你好');
+      } finally {
+        base[0] = original;
+      }
     });
   });
 });

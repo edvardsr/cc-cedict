@@ -21,6 +21,7 @@ IMPROVEMENTS.md
 
 # Temporary build files
 data/cedict.zip
+data/.cedict-*/
 
 # Build artifacts
 *.tsbuildinfo

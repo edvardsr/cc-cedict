@@ -1,8 +1,12 @@
-import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
-import path from 'path';
-import { REGEX, parseLine, parseMeanings, parseVariant } from '../src/build.js';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import unzipper from 'unzipper';
+import snapshotModule from '../data/dictionary.js';
+import { REGEX, parseLine, parseMeanings, parseVariant, refreshDictionary } from '../src/build.js';
+import type { DictionarySnapshot } from '../src/types.js';
 
 describe('Build Script - Line Parsing', () => {
   describe('parseLine', () => {
@@ -65,6 +69,10 @@ describe('Build Script - Line Parsing', () => {
       expect(result2).toBeNull();
     });
 
+    it('rejects a pinyin field without a closing bracket', () => {
+      expect(parseLine('中國 中国 [Zhong1 guo2 /China/')).toBeNull();
+    });
+
     it('should handle lines with mixed tone numbers', () => {
       const line = '你好 你好 [ni3 hao3] /hello/hi/';
       const result = parseLine(line);
@@ -122,6 +130,11 @@ describe('Build Script - Line Parsing', () => {
       // The variant info is extracted; check it's not in the main meanings list
       // (it might have an empty string, which is fine)
       expect(result.variant_of.length).toBeGreaterThan(0);
+    });
+
+    it('retains multiple variant references from a single meaning', () => {
+      const { variant_of } = parseMeanings('variant of 甲[jia3], variant of 乙[yi3]');
+      expect(variant_of).toEqual([['甲', '甲', 'jia3'], ['乙', '乙', 'yi3']]);
     });
 
     it('should handle both meanings and classifiers in same entry', () => {
@@ -349,42 +362,96 @@ describe('Build Script - Line Parsing', () => {
 });
 
 describe('Build Script - Data Validation', () => {
-  it('should have successfully built data files', () => {
-    const dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data');
-    
-    expect(() => readFileSync(path.join(dataDir, 'all.js'), 'utf8')).not.toThrow();
-    expect(() => readFileSync(path.join(dataDir, 'traditional.js'), 'utf8')).not.toThrow();
-    expect(() => readFileSync(path.join(dataDir, 'simplified.js'), 'utf8')).not.toThrow();
-    expect(() => readFileSync(path.join(dataDir, 'status.json'), 'utf8')).not.toThrow();
+  const snapshot = snapshotModule as DictionarySnapshot;
+
+  it('loads a nonempty snapshot with a valid timestamp', () => {
+    expect(snapshot.all.length).toBeGreaterThan(0);
+    expect(new Date(snapshot.updated_at).toISOString()).toBe(snapshot.updated_at);
   });
 
-  it('should have valid status.json format', () => {
-    const statusPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data/status.json');
-    const status = JSON.parse(readFileSync(statusPath, 'utf8'));
-    
-    expect(status).toHaveProperty('updated_at');
-    expect(typeof status.updated_at).toBe('string');
-    
-    // Should be a valid ISO date
-    expect(() => new Date(status.updated_at)).not.toThrow();
-    expect(new Date(status.updated_at).toString()).not.toBe('Invalid Date');
+  it('indexes every base entry and resolves every variant and classifier reference', () => {
+    for (const [index, wordField] of [[snapshot.traditional, 0], [snapshot.simplified, 1]] as const) {
+      const baseIds = new Set<number>();
+      const brokenBuckets: Array<[string, string]> = [];
+      for (const [word, readings] of Object.entries(index)) {
+        for (const [pinyin, [bases, variants]] of Object.entries(readings)) {
+          if (bases.some(id => snapshot.all[id]?.[wordField] !== word || snapshot.all[id]?.[2] !== pinyin)
+            || variants.some(id => !snapshot.all[id])) {
+            brokenBuckets.push([word, pinyin]);
+          }
+          for (const id of bases) baseIds.add(id);
+        }
+      }
+      expect(brokenBuckets).toEqual([]);
+      expect(baseIds.size).toBe(snapshot.all.length);
+    }
+
+    expect(snapshot.all.find(entry => entry[4].some(id => !snapshot.variantLookup[id])
+      || entry[5].some(id => !snapshot.classifierLookup[id]))).toBeUndefined();
+  });
+});
+
+describe('Build Script - Snapshot Refresh', () => {
+  const previous = 'export default "previous snapshot";';
+  const valid = '中國 中国 [Zhong1 guo2] /China/';
+  let directory: string;
+  let destination: string;
+
+  const mockArchive = (source?: string) => {
+    const files = source === undefined ? [] : [{
+      path: 'cedict_ts.u8',
+      buffer: async () => Buffer.from(source),
+    }];
+    vi.spyOn(unzipper.Open, 'file').mockResolvedValue(
+      { files } as Awaited<ReturnType<typeof unzipper.Open.file>>
+    );
+  };
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cedict-test-'));
+    destination = path.join(directory, 'dictionary.mjs');
+    fs.writeFileSync(destination, previous);
   });
 
-  it('should have non-empty data files', () => {
-    const dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data');
-    
-    const allContent = readFileSync(path.join(dataDir, 'all.js'), 'utf8');
-    const tradContent = readFileSync(path.join(dataDir, 'traditional.js'), 'utf8');
-    const simpContent = readFileSync(path.join(dataDir, 'simplified.js'), 'utf8');
-    
-    expect(allContent.length).toBeGreaterThan(100);
-    expect(tradContent.length).toBeGreaterThan(100);
-    expect(simpContent.length).toBeGreaterThan(100);
-    
-    // Should start with "export default"
-    expect(allContent).toMatch(/^export default/);
-    expect(tradContent).toMatch(/^export default/);
-    expect(simpContent).toMatch(/^export default/);
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(destination, { force: true });
+    fs.rmdirSync(directory);
+  });
+
+  it('publishes the new data and timestamp together', async () => {
+    mockArchive(valid + '\n中華 中华 [Zhong1 hua2] /variant of 中國|中国[Zhong1 guo2]/');
+    await refreshDictionary('fixture.zip', destination);
+
+    const { default: snapshot } = createRequire(import.meta.url)(destination) as {
+      default: DictionarySnapshot;
+    };
+    expect(snapshot.all[0]).toEqual(['中國', '中国', 'Zhong1 guo2', 'China', [], []]);
+    expect(snapshot.traditional['中國']['Zhong1 guo2']).toEqual([[0], [1]]);
+    expect(snapshot.simplified['中国']['Zhong1 guo2']).toEqual([[0], [1]]);
+    expect(new Date(snapshot.updated_at).toISOString()).toBe(snapshot.updated_at);
+    expect(fs.readdirSync(directory)).toEqual(['dictionary.mjs']);
+  });
+
+  it.each([
+    [undefined, 'not found'],
+    ['# empty', 'No CC-CEDICT entries'],
+    [valid + '\ninvalid entry', 'Malformed CC-CEDICT entry on line 2'],
+  ])('preserves the previous snapshot when archive data is unusable (%s)', async (source, error) => {
+    mockArchive(source);
+    await expect(refreshDictionary('fixture.zip', destination)).rejects.toThrow(error);
+    expect(fs.readFileSync(destination, 'utf8')).toBe(previous);
+  });
+
+  it('preserves the previous snapshot when publishing fails', async () => {
+    mockArchive(valid);
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+      throw new Error('injected publish failure');
+    });
+
+    await expect(refreshDictionary('fixture.zip', destination)).rejects.toThrow('injected publish failure');
+    expect(fs.readFileSync(destination, 'utf8')).toBe(previous);
+    expect(fs.readdirSync(directory)).toEqual(['dictionary.mjs']);
   });
 });
 

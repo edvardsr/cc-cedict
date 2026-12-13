@@ -3,6 +3,7 @@ node_modules/
 
 # Data source
 data/*.zip
+data/.cedict-*/
 
 # Build output
 dist/
