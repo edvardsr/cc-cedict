@@ -6,6 +6,7 @@
   "types": "./dist/index.d.ts",
   "author": "edvardsr",
   "license": "MIT",
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
     "unzipper": "^0.12.3"
   },
@@ -27,11 +28,11 @@
   "scripts": {
     "build": "tsc && tsc-alias",
     "build:watch": "tsc --watch",
-    "prebuild": "rm -rf dist",
-    "prepublishOnly": "npm run build",
+    "prebuild": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "prepublishOnly": "pnpm run build",
     "postinstall": "node dist/build.js",
     "typecheck": "tsc --noEmit && tsc --project tsconfig.test.json --noEmit",
-    "test": "npm run typecheck && vitest run",
+    "test": "pnpm run typecheck && vitest run",
     "test:only": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",

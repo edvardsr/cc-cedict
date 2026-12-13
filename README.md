@@ -352,6 +352,14 @@ cedict.getBySimplified('家具', null, { allowVariants: false });
 
 ## Contributing
 
+Use Node.js 26.15.0 (see `.nvmrc`) and pnpm 12.29.0. In a source checkout, install dependencies with lifecycle scripts disabled because the package's postinstall script expects the compiled output shipped with the published package.
+
+```bash
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm test
+pnpm build
+```
+
 Contributions are welcome! Feel free to open an issue or submit a pull request on [GitHub](https://github.com/edvardsr/cc-cedict).
 
 ## License
