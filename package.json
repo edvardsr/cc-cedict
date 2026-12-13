@@ -1,6 +1,6 @@
 {
   "name": "cc-cedict",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Full-featured Chinese-English dictionary library using CC-CEDICT data. Powerful lookup for Mandarin, Simplified, Traditional characters & Pinyin, plus word variants, classifiers, and more.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
