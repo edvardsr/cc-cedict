@@ -213,26 +213,24 @@ export const parseVariant = (input: string): VariantTuple | undefined => {
   return [traditional, simplified || traditional, pinyin];
 };
 
-const main = async (): Promise<void> => {
+export const updateDictionary = async (): Promise<void> => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-cedict-'));
+  const archive = path.join(directory, 'cedict.zip');
   try {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-cedict-'));
-    const archive = path.join(directory, 'cedict.zip');
-    try {
-      info('Downloading CC-CEDICT dictionary...');
-      await downloadDictionary(archive);
-      info('Refreshing CC-CEDICT dictionary...');
-      await refreshDictionary(archive, snapshotPath);
-    } finally {
-      fs.rmSync(archive, { force: true });
-      fs.rmdirSync(directory);
-    }
-    info('Setup complete.');
-  } catch (error) {
-    console.error('cc-cedict: Refresh failed. Using the existing dictionary snapshot.', error);
+    info('Downloading CC-CEDICT dictionary...');
+    await downloadDictionary(archive);
+    info('Updating CC-CEDICT dictionary...');
+    await refreshDictionary(archive, snapshotPath);
+  } finally {
+    fs.rmSync(archive, { force: true });
+    fs.rmdirSync(directory);
   }
+  info('Dictionary updated.');
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  void main();
+  void updateDictionary().catch((error: unknown) => {
+    console.error('cc-cedict: Update failed. Using the existing dictionary snapshot.', error);
+  });
 }
 

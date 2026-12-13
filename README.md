@@ -18,9 +18,19 @@ Install via NPM:
 npm install cc-cedict
 ```
 
-When install scripts are enabled, `postinstall` attempts to download the latest CC-CEDICT data and replace the bundled dictionary snapshot. A failed refresh leaves the existing snapshot available for lookups.
+When install scripts are enabled, `postinstall` attempts to download the latest CC-CEDICT data and replace the bundled dictionary snapshot. A failed update leaves the existing snapshot available for lookups.
 
 The rationale behind the postinstall script is so that package users could always have fresh CC-CEDICT data without depending on a new version of this package being released. This can be especially important if the package isn't updated for a long time, while CC-CEDICT on the other hand is [constantly updated](https://cc-cedict.org/editor/editor.php?handler=ListChanges).
+
+### Updating the dictionary manually
+
+Run this command from a project that has `cc-cedict` installed.
+
+```bash
+npx cc-cedict-update
+```
+
+With pnpm, use `pnpm exec cc-cedict-update`. New processes load the updated snapshot after a successful update. A failed manual update keeps the existing snapshot and returns a nonzero exit code.
 
 ## Usage
 
@@ -359,6 +369,8 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm test
 pnpm build
 ```
+
+Run `pnpm dictionary:update` to build the updater and update the dictionary snapshot in your checkout.
 
 Contributions are welcome! Feel free to open an issue or submit a pull request on [GitHub](https://github.com/edvardsr/cc-cedict).
 

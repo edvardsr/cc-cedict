@@ -1,6 +1,6 @@
 {
   "name": "cc-cedict",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "description": "Full-featured Chinese-English dictionary library using CC-CEDICT data. Powerful lookup for Mandarin, Simplified, Traditional characters & Pinyin, plus word variants, classifiers, and more.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,6 +17,9 @@
       "import": "./dist/index.js"
     }
   },
+  "bin": {
+    "cc-cedict-update": "./dist/update.js"
+  },
   "files": [
     "dist",
     "data"
@@ -31,6 +34,7 @@
     "prebuild": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "prepublishOnly": "pnpm run build",
     "postinstall": "node dist/build.js",
+    "dictionary:update": "tsc && node dist/update.js",
     "typecheck": "tsc --noEmit && tsc --project tsconfig.test.json --noEmit",
     "test": "pnpm run typecheck && vitest run",
     "test:only": "vitest run",
