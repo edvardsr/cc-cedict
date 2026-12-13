@@ -105,6 +105,16 @@ export type RawEntry = [
   number[]          // [5] classifier indices (points to classifier lookup table)
 ];
 
+/** An on-disk entry omits empty metadata at the end of the tuple. */
+export type StoredEntry = [
+  traditional: RawEntry[0],
+  simplified: RawEntry[1],
+  pinyin: RawEntry[2],
+  meanings: RawEntry[3],
+  variants?: RawEntry[4] | null,
+  classifiers?: RawEntry[5],
+];
+
 /**
  * Index entry structure: [baseEntryIndices, variantEntryIndices]
  * - baseEntryIndices: Array of indices pointing to main entries in the 'all' array
@@ -142,15 +152,18 @@ export type RuntimeCharacterIndex = Record<string, RuntimePinyinIndex>;
 
 /** A bucket with one base entry and no variants can store just its entry ID. */
 export type SnapshotPinyinIndex = Record<string, IndexEntry | number>;
-export type SnapshotCharacterIndex = Record<string, SnapshotPinyinIndex>;
+
+/** A headword with a single base entry can use the reading stored on that entry. */
+export type SnapshotHeadwordIndex = SnapshotPinyinIndex | number;
+export type SnapshotCharacterIndex = Record<string, SnapshotHeadwordIndex>;
 
 /** A null value reuses the traditional readings for the same headword. */
-export type SnapshotSimplifiedIndex = Record<string, SnapshotPinyinIndex | null>;
+export type SnapshotSimplifiedIndex = Record<string, SnapshotHeadwordIndex | null>;
 
 /** A complete dictionary generation, published as a single file. */
 export interface DictionarySnapshot {
   updated_at: string;
-  all: RawEntry[];
+  all: StoredEntry[];
   traditional: SnapshotCharacterIndex;
   simplified: SnapshotSimplifiedIndex;
   variantLookup: Classifier[];

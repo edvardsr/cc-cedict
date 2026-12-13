@@ -6,7 +6,7 @@
     "moduleResolution": "bundler",
     "outDir": "./dist",
     "rootDir": "./src",
-    "resolveJsonModule": true,
+    "resolveJsonModule": false,
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,

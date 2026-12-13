@@ -1,4 +1,3 @@
-import data from '../data/dictionary.js';
 import type {
   SearchConfig,
   DictionaryEntry,
@@ -9,6 +8,7 @@ import type {
   DictionaryData,
   DictionarySnapshot,
   RawEntry,
+  StoredEntry,
   VariantReference,
   Classifier,
   RuntimePinyinIndex,
@@ -18,18 +18,25 @@ import type {
   SnapshotSimplifiedIndex,
 } from './types.js';
 
-const snapshot = data as DictionarySnapshot;
-
 export default class Cedict {
   private static instance: Cedict;
   public readonly data!: DictionaryData;
   public readonly defaultConfig!: Required<SearchConfig>;
+  #snapshot!: DictionarySnapshot;
+  #indexedPinyin!: string[];
+  #publicEntries?: RawEntry[];
   #traditional?: RuntimeCharacterIndex;
   #simplified?: RuntimeCharacterIndex;
 
   private convertToTypedArrays(index: SnapshotSimplifiedIndex): RuntimeCharacterIndex {
     return Object.fromEntries(Object.entries(index).map(([word, stored]) => {
-      const pinyinIndex = stored ?? snapshot.traditional[word];
+      const pinyinIndex = stored ?? this.#snapshot.traditional[word];
+      if (typeof pinyinIndex === 'number') {
+        return [word, {
+          [this.#indexedPinyin[pinyinIndex]]: [Uint32Array.of(pinyinIndex), new Uint32Array(0)],
+        }];
+      }
+
       const readings: RuntimePinyinIndex = Object.fromEntries(
         Object.entries(pinyinIndex).map(([pinyin, bucket]) => [
           pinyin,
@@ -42,15 +49,27 @@ export default class Cedict {
     }));
   }
 
-  constructor() {
+  constructor(snapshot: DictionarySnapshot) {
     if (Cedict.instance) {
       return Cedict.instance;
     }
 
-    // Keep typed indexes available to callers that access data directly.
+    this.#snapshot = snapshot;
+    // Keep the original reading keys independent of edits to the public entries.
+    this.#indexedPinyin = snapshot.all.map((entry) => entry[2]);
+
+    // Materialize the legacy shapes only when callers access them directly.
     const dictionary = this;
     this.data = {
-      all: snapshot.all,
+      get all() {
+        return dictionary.#publicEntries ??= snapshot.all.map(
+          ([traditional, simplified, pinyin, meanings, variants, classifiers]) =>
+            [traditional, simplified, pinyin, meanings, variants ?? [], classifiers ?? []]
+        );
+      },
+      set all(entries) {
+        dictionary.#publicEntries = entries;
+      },
       get traditional() {
         return dictionary.#traditional ??= dictionary.convertToTypedArrays(snapshot.traditional);
       },
@@ -81,7 +100,7 @@ export default class Cedict {
    * Expand a raw data value into a detailed object.
    * Optimized: Handles new data structure with lookup tables and string/array meanings
    */
-  expandValue(val: RawEntry, isVariant: boolean): DictionaryEntry {
+  expandValue(val: StoredEntry, isVariant: boolean): DictionaryEntry {
     // Optimized: meanings can be string (single) or array (multiple)
     const english = typeof val[3] === 'string' ? [val[3]] : [...val[3]];
     
@@ -152,6 +171,7 @@ export default class Cedict {
     mergeCases: boolean
   ): SearchResultsObject | SearchResultsArray {
     const results: SearchResultsObject | SearchResultsArray = asObject ? {} : [];
+    const entries = this.#publicEntries ?? this.#snapshot.all;
     const groups = Object.entries(resultsMap);
     if (groups.length > 1) groups.sort(([a], [b]) => a.localeCompare(b));
 
@@ -166,7 +186,7 @@ export default class Cedict {
         // Optimized: Skip variants early without expanding
         if (!allowVariants && isVariant) continue;
         
-        const item = this.expandValue(this.data.all[idx], isVariant);
+        const item = this.expandValue(entries[idx], isVariant);
         const originalPinyin = item.pinyin;
         if (mergeCases) item.pinyin = originalPinyin.toLowerCase();
         const dedupKey = JSON.stringify([item.traditional, item.simplified, item.pinyin]);
@@ -231,11 +251,24 @@ export default class Cedict {
     const config = { ...this.defaultConfig, ...configOverrides };
     const { allowVariants, asObject, caseSensitiveSearch, mergeCases } = config;
     const dataSource = isSimplified
-      ? this.#simplified ?? snapshot.simplified
-      : this.#traditional ?? snapshot.traditional;
+      ? this.#simplified ?? this.#snapshot.simplified
+      : this.#traditional ?? this.#snapshot.traditional;
     if (!Object.prototype.hasOwnProperty.call(dataSource, word)) return null;
     const stored = dataSource[word];
-    const wordSource = stored === null ? snapshot.traditional[word] : stored;
+    const wordSource = stored === null ? this.#snapshot.traditional[word] : stored;
+
+    if (typeof wordSource === 'number') {
+      const reading = this.#indexedPinyin[wordSource];
+      if (pinyin) {
+        const matches = caseSensitiveSearch ? reading === pinyin : reading.toLowerCase() === pinyin.toLowerCase();
+        if (!matches) return null;
+      }
+      const entries = this.#publicEntries ?? this.#snapshot.all;
+      const item = this.expandValue(entries[wordSource], false);
+      if (mergeCases) item.pinyin = item.pinyin.toLowerCase();
+      const key = mergeCases ? reading.toLowerCase() : reading;
+      return asObject ? { [key]: [item] } : [item];
+    }
 
     // Optimized: Normalize pinyin once before filtering
     let keysToCheck: string[];

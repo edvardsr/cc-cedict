@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
 import { updateDictionary } from './build.js';
 import type { DictionarySnapshot } from './types.js';
 
@@ -14,8 +15,8 @@ if (args.length === 0) {
   }
 } else if (args.length === 1 && args[0] === '--status') {
   try {
-    const { default: data } = await import('../data/dictionary.js');
-    const snapshot = data as DictionarySnapshot;
+    const file = new URL('../data/dictionary.json', import.meta.url);
+    const snapshot = JSON.parse(await readFile(file, 'utf8')) as DictionarySnapshot;
     console.log(JSON.stringify({ updated_at: snapshot.updated_at, entries: snapshot.all.length }, null, 2));
   } catch (error) {
     console.error('cc-cedict: Could not read the dictionary snapshot.', error);

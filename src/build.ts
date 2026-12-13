@@ -12,14 +12,14 @@ import type {
   DictionarySnapshot,
   ParsedLine,
   ParsedMeanings,
-  PinyinIndex,
   RawEntry,
-  SnapshotPinyinIndex,
+  SnapshotHeadwordIndex,
+  StoredEntry,
   VariantTuple,
 } from './types.js';
 
 const cedictUrl = 'https://www.mdbg.net/chinese/export/cedict/cedict_1_0_ts_utf-8_mdbg.zip';
-const snapshotPath = fileURLToPath(new URL('../data/dictionary.js', import.meta.url));
+const snapshotPath = fileURLToPath(new URL('../data/dictionary.json', import.meta.url));
 
 export const REGEX = {
   line: /\/(.*)/s,
@@ -90,29 +90,51 @@ const addToLookup = (
   return id;
 };
 
-const compactReadings = (readings: PinyinIndex): SnapshotPinyinIndex =>
-  Object.fromEntries(Object.entries(readings).map(([pinyin, bucket]) => {
-    const [base, variants] = bucket;
-    return [pinyin, base.length === 1 && variants.length === 0 ? base[0] : bucket];
-  }));
+const compactHeadword = (index: SnapshotHeadwordIndex, all: StoredEntry[]): SnapshotHeadwordIndex => {
+  if (typeof index === 'number') return index;
+  const readings = Object.entries(index).map(([pinyin, bucket]) => [
+    pinyin,
+    typeof bucket !== 'number' && bucket[0].length === 1 && bucket[1].length === 0 ? bucket[0][0] : bucket,
+  ] as const);
 
-export const compactIndexes = (
-  traditional: CharacterIndex,
-  simplified: CharacterIndex
-): Pick<DictionarySnapshot, 'traditional' | 'simplified'> => {
+  if (readings.length === 1) {
+    const [pinyin, bucket] = readings[0];
+    if (typeof bucket === 'number' && all[bucket][2] === pinyin) return bucket;
+  }
+  return Object.fromEntries(readings);
+};
+
+const compactEntry = ([traditional, simplified, pinyin, meanings, variants, classifiers]: StoredEntry): StoredEntry => {
+  const entry: StoredEntry = [traditional, simplified, pinyin, meanings];
+  if (classifiers?.length) {
+    entry.push(variants?.length ? variants : null, classifiers);
+  } else if (variants?.length) {
+    entry.push(variants);
+  }
+  return entry;
+};
+
+export const compactSnapshot = (snapshot: DictionarySnapshot): DictionarySnapshot => {
+  const { all, traditional, simplified } = snapshot;
   const compactTraditional = Object.fromEntries(
-    Object.entries(traditional).map(([headword, readings]) => [headword, compactReadings(readings)])
+    Object.entries(traditional).map(([headword, readings]) => [headword, compactHeadword(readings, all)])
   );
   const compactSimplified = Object.fromEntries(
     Object.entries(simplified).map(([headword, readings]) => {
-      const compact = compactReadings(readings);
+      if (readings === null) return [headword, null];
+      const compact = compactHeadword(readings, all);
       // Comparing the encoding also checks reading and entry order.
       const shared = Object.prototype.hasOwnProperty.call(compactTraditional, headword)
         && JSON.stringify(compactTraditional[headword]) === JSON.stringify(compact);
       return [headword, shared ? null : compact];
     })
   );
-  return { traditional: compactTraditional, simplified: compactSimplified };
+  return {
+    ...snapshot,
+    all: all.map(compactEntry),
+    traditional: compactTraditional,
+    simplified: compactSimplified,
+  };
 };
 
 const readDictionary = async (archivePath: string): Promise<DictionarySnapshot> => {
@@ -163,23 +185,22 @@ const readDictionary = async (archivePath: string): Promise<DictionarySnapshot> 
     }
   }
 
-  return {
+  return compactSnapshot({
     updated_at: new Date().toISOString(),
     all,
     variantLookup,
     classifierLookup,
-    ...compactIndexes(traditional, simplified),
-  };
+    traditional,
+    simplified,
+  });
 };
 
 export const refreshDictionary = async (archivePath: string, destination: string): Promise<void> => {
   const snapshot = await readDictionary(archivePath);
   const stagingDirectory = fs.mkdtempSync(path.join(path.dirname(destination), '.cedict-'));
-  const staged = path.join(stagingDirectory, 'dictionary.js');
+  const staged = path.join(stagingDirectory, 'dictionary.json');
   try {
-    // Keep an ordinary ESM import for Node and bundler consumers.
-    const payload = JSON.stringify(JSON.stringify(snapshot));
-    fs.writeFileSync(staged, `export default JSON.parse(${payload});\n`);
+    fs.writeFileSync(staged, JSON.stringify(snapshot));
     fs.renameSync(staged, destination);
   } finally {
     fs.rmSync(staged, { force: true });

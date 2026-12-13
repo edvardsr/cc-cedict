@@ -33,7 +33,7 @@ test('packed updater reports status, updates the snapshot and preserves it on fa
   npm(cwd, ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=0', join(cwd, filename)]);
 
   const installed = join(cwd, 'node_modules/cc-cedict');
-  const snapshot = join(installed, 'data/dictionary.js');
+  const snapshot = join(installed, 'data/dictionary.json');
   const metadata = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
   const updater = join(installed, metadata.bin['cc-cedict-update']);
   const status = () => JSON.parse(npm(cwd, ['exec', '--no', '--', 'cc-cedict-update', '--status']));
@@ -73,6 +73,9 @@ https.get = (_url, _options, callback) => {
   assert.ok(Date.parse(updated.updated_at) > Date.parse(before.updated_at));
   const workingSnapshot = readFileSync(snapshot);
   assert.notDeepEqual(workingSnapshot, original);
+  const data = JSON.parse(workingSnapshot);
+  assert.equal(data.simplified['中国'], 0);
+  assert.deepEqual(data.all[0], ['中國', '中国', 'Zhong1 guo2', 'China']);
 
   writeFileSync(input, 'invalid ZIP');
   const failure = update();

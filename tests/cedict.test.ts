@@ -113,6 +113,22 @@ describe('Cedict', () => {
       expect(cedict.getByTraditional('中國', 'constructor')).toBeNull();
       expect(cedict.getByTraditional('constructor', 'constructor')).toBeNull();
     });
+
+    it('keeps the original reading key when callers edit a public entry', () => {
+      const entry = cedict.data.all.find(([traditional, simplified, pinyin]) =>
+        traditional === '你好' && simplified === '你好' && pinyin === 'ni3 hao3'
+      )!;
+      const original = entry[2];
+      expect(entry).toHaveLength(6);
+      expect(entry.slice(4)).toEqual([[], []]);
+      try {
+        entry[2] = 'temporary1';
+        expect(cedict.getBySimplified('你好', original)?.[original][0].pinyin).toBe('temporary1');
+        expect(cedict.getBySimplified('你好', 'temporary1')).toBeNull();
+      } finally {
+        entry[2] = original;
+      }
+    });
   });
 
   describe('Config: mergeCases', () => {

@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import unzipper from 'unzipper';
-import snapshotModule from '../data/dictionary.js';
 import { REGEX, parseLine, parseMeanings, parseVariant, refreshDictionary } from '../src/build.js';
 import type { DictionarySnapshot } from '../src/types.js';
 
@@ -362,7 +360,8 @@ describe('Build Script - Line Parsing', () => {
 });
 
 describe('Build Script - Data Validation', () => {
-  const snapshot = snapshotModule as DictionarySnapshot;
+  const file = new URL('../data/dictionary.json', import.meta.url);
+  const snapshot = JSON.parse(fs.readFileSync(file, 'utf8')) as DictionarySnapshot;
 
   it('loads a nonempty snapshot with a valid timestamp', () => {
     expect(snapshot.all.length).toBeGreaterThan(0);
@@ -375,6 +374,12 @@ describe('Build Script - Data Validation', () => {
       const brokenBuckets: Array<[string, string]> = [];
       for (const [word, stored] of Object.entries(index)) {
         const readings = stored ?? snapshot.traditional[word];
+        if (typeof readings === 'number') {
+          const entry = snapshot.all[readings];
+          if (entry?.[wordField] !== word) brokenBuckets.push([word, 'invalid headword entry']);
+          baseIds.add(readings);
+          continue;
+        }
         if (!readings) {
           brokenBuckets.push([word, 'missing shared index']);
           continue;
@@ -392,8 +397,8 @@ describe('Build Script - Data Validation', () => {
       expect(baseIds.size).toBe(snapshot.all.length);
     }
 
-    expect(snapshot.all.find(entry => entry[4].some(id => !snapshot.variantLookup[id])
-      || entry[5].some(id => !snapshot.classifierLookup[id]))).toBeUndefined();
+    expect(snapshot.all.find(entry => entry[4]?.some(id => !snapshot.variantLookup[id])
+      || entry[5]?.some(id => !snapshot.classifierLookup[id]))).toBeUndefined();
   });
 });
 
@@ -415,7 +420,7 @@ describe('Build Script - Snapshot Refresh', () => {
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cedict-test-'));
-    destination = path.join(directory, 'dictionary.mjs');
+    destination = path.join(directory, 'dictionary.json');
     fs.writeFileSync(destination, previous);
   });
 
@@ -426,20 +431,26 @@ describe('Build Script - Snapshot Refresh', () => {
   });
 
   it('publishes the new data and timestamp together', async () => {
-    mockArchive(valid + '\n中華 中华 [Zhong1 hua2] /variant of 中國|中国[Zhong1 guo2]/\n人民 人民 [ren2 min2] /the people/');
+    mockArchive([
+      valid,
+      '中華 中华 [Zhong1 hua2] /variant of 中國|中国[Zhong1 guo2]/',
+      '人民 人民 [ren2 min2] /the people/',
+      '家具 家具 [jia1 ju4] /furniture/CL:件[jian4]/',
+    ].join('\n'));
     await refreshDictionary('fixture.zip', destination);
 
-    const { default: snapshot } = createRequire(import.meta.url)(destination) as {
-      default: DictionarySnapshot;
-    };
-    expect(snapshot.all[0]).toEqual(['中國', '中国', 'Zhong1 guo2', 'China', [], []]);
-    expect(snapshot.traditional['中國']['Zhong1 guo2']).toEqual([[0], [1]]);
-    expect(snapshot.simplified['中国']?.['Zhong1 guo2']).toEqual([[0], [1]]);
-    expect(snapshot.simplified['中华']?.['Zhong1 hua2']).toBe(1);
-    expect(snapshot.traditional['人民']['ren2 min2']).toBe(2);
+    const snapshot = JSON.parse(fs.readFileSync(destination, 'utf8')) as DictionarySnapshot;
+    expect(snapshot.all[0]).toEqual(['中國', '中国', 'Zhong1 guo2', 'China']);
+    expect(snapshot.all[1]?.[4]).toEqual([0]);
+    expect(snapshot.all[1]).toHaveLength(5);
+    expect(snapshot.all[3]).toEqual(['家具', '家具', 'jia1 ju4', 'furniture', null, [0]]);
+    expect(snapshot.traditional['中國']).toEqual({ 'Zhong1 guo2': [[0], [1]] });
+    expect(snapshot.simplified['中国']).toEqual({ 'Zhong1 guo2': [[0], [1]] });
+    expect(snapshot.simplified['中华']).toBe(1);
+    expect(snapshot.traditional['人民']).toBe(2);
     expect(snapshot.simplified['人民']).toBeNull();
     expect(new Date(snapshot.updated_at).toISOString()).toBe(snapshot.updated_at);
-    expect(fs.readdirSync(directory)).toEqual(['dictionary.mjs']);
+    expect(fs.readdirSync(directory)).toEqual(['dictionary.json']);
   });
 
   it.each([
@@ -460,7 +471,7 @@ describe('Build Script - Snapshot Refresh', () => {
 
     await expect(refreshDictionary('fixture.zip', destination)).rejects.toThrow('injected publish failure');
     expect(fs.readFileSync(destination, 'utf8')).toBe(previous);
-    expect(fs.readdirSync(directory)).toEqual(['dictionary.mjs']);
+    expect(fs.readdirSync(directory)).toEqual(['dictionary.json']);
   });
 });
 

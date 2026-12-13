@@ -1,7 +1,9 @@
 import Cedict from './cedict.js';
+import data from '../data/dictionary.json' with { type: 'json' };
+import type { DictionarySnapshot } from './types.js';
 
 // Create a single instance of Cedict
-const cedictInstance = new Cedict();
+const cedictInstance = new Cedict(data as DictionarySnapshot);
 
 // Freeze the instance to ensure immutability
 Object.freeze(cedictInstance);
